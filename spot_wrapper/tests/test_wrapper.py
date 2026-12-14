@@ -263,3 +263,28 @@ def test_robot_movement_states(simple_spot: SpotFixture, simple_spot_wrapper: Sp
     assert not simple_spot_wrapper.is_sitting
     assert simple_spot_wrapper.is_standing
     assert simple_spot_wrapper.is_moving
+
+
+@pytest.mark.parametrize(
+    "ts, skew, expected",
+    [
+        ((1000, 500), (0, 0), (1000, 500)),
+        ((1000, 500), (100, 10), (900, 490)),
+        ((1000, 500), (100, 600), (899, 999_999_900)),
+        ((1000, 500), (-100, -10), (1100, 510)),
+        # Negative skew whose nanos pushes the result past 1e9 (previously left un-normalized)
+        ((1000, 900_000_000), (-100, -600_000_000), (1101, 500_000_000)),
+        ((1000, 500), (-100, -999_999_999), (1101, 499)),
+        # Result would be negative: clamped to zero
+        ((10, 0), (100, 0), (0, 0)),
+    ],
+)
+def test_apply_clock_skew(ts, skew, expected):
+    from google.protobuf.duration_pb2 import Duration
+    from google.protobuf.timestamp_pb2 import Timestamp
+
+    from spot_wrapper.wrapper import _apply_clock_skew
+
+    out = _apply_clock_skew(Timestamp(seconds=ts[0], nanos=ts[1]), Duration(seconds=skew[0], nanos=skew[1]))
+    assert (out.seconds, out.nanos) == expected
+    assert 0 <= out.nanos < 1_000_000_000
