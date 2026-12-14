@@ -1516,7 +1516,8 @@ class SpotWrapper:
             self.is_stopping = False
             self.last_trajectory_command_precise = precise_position
             self._logger.info("got command duration of {}".format(cmd_duration))
-            end_time = time.time() + cmd_duration
+            # now_sec() follows the SDK clock source (set to the ROS clock by the driver), unlike time.time()
+            end_time = now_sec() + cmd_duration
             if frame_name == "vision":
                 vision_tform_body = frame_helpers.get_vision_tform_body(
                     self._robot_state_client.get_robot_state().kinematic_state.transforms_snapshot
