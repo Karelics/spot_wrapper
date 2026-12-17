@@ -71,6 +71,7 @@ from bosdyn.mission.client import MissionClient
 from bosdyn.util import now_sec
 from bosdyn.client.recording import NotReadyYetError
 from bosdyn.util import now_sec
+from google.protobuf.duration_pb2 import Duration
 from google.protobuf.timestamp_pb2 import Timestamp
 
 from .spot_arm import SpotArm
@@ -104,19 +105,30 @@ def robotToLocalTime(timestamp: Timestamp, robot: Robot) -> Timestamp:
         google.protobuf.Timestamp
     """
 
-    rtime = Timestamp()
+    return _apply_clock_skew(timestamp, robot.time_sync.endpoint.clock_skew)
 
-    rtime.seconds = timestamp.seconds - robot.time_sync.endpoint.clock_skew.seconds
-    rtime.nanos = timestamp.nanos - robot.time_sync.endpoint.clock_skew.nanos
-    if rtime.nanos < 0:
-        rtime.nanos = rtime.nanos + int(1e9)
-        rtime.seconds = rtime.seconds - 1
+
+def _apply_clock_skew(timestamp: Timestamp, clock_skew: Duration) -> Timestamp:
+    """Subtract a clock skew from a robot timestamp, returning a normalized local timestamp.
+
+    Uses integer nanosecond arithmetic so that nanos always ends up in [0, 1e9), regardless of the sign of the skew.
+
+    Args:
+        timestamp: Timestamp in the robot's clock
+        clock_skew: Skew of the robot clock relative to the local clock, read once by the caller
+    Returns:
+        google.protobuf.Timestamp in the local clock. Clamped to zero if the result would be negative.
+    """
+    total_nanos = (
+        (timestamp.seconds - clock_skew.seconds) * 1_000_000_000 + timestamp.nanos - clock_skew.nanos
+    )
 
     # Workaround for timestamps being incomplete
-    if rtime.seconds < 0:
-        rtime.seconds = 0
-        rtime.nanos = 0
+    if total_nanos < 0:
+        total_nanos = 0
 
+    rtime = Timestamp()
+    rtime.seconds, rtime.nanos = divmod(total_nanos, 1_000_000_000)
     return rtime
 
 
